@@ -11,6 +11,7 @@ import org.springframework.cloud.openfeign.EnableFeignClients;
 public class CalendarApplication {
     public static void main(String[] args) {
         SpringApplication.run(CalendarApplication.class, args);
+        // docker exec -it calendar-cally-mobile-service-mysql mysql -u root -p
     }
 }
 

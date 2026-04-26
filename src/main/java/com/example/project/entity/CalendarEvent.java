@@ -33,11 +33,11 @@ public class CalendarEvent {
 
     @Enumerated(EnumType.STRING)
     @Column(name = "event_status", nullable = false)
-    private EventStatus eventStatus;
+    private EventStatus eventStatus = EventStatus.PLANNED;;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "event_type", nullable = false)
-    private EventType eventType;
+    private EventType eventType = EventType.TASK;
 
 
     @Column(name = "start_time", nullable = false)

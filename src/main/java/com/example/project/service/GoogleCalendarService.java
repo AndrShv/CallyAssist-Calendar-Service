@@ -5,20 +5,19 @@ import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
 import com.google.api.client.http.HttpRequestInitializer;
 import com.google.api.client.json.jackson2.JacksonFactory;
 import com.google.api.client.util.DateTime;
-
 import com.google.api.services.calendar.Calendar;
 import com.google.api.services.calendar.model.Event;
 import com.google.api.services.calendar.model.EventAttendee;
 import com.google.api.services.calendar.model.EventDateTime;
-
 import com.google.auth.http.HttpCredentialsAdapter;
 import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.GoogleCredentials;
-
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.time.ZoneId;
+import java.util.Date;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -47,27 +46,25 @@ public class GoogleCalendarService {
                     .setSummary(event.getTitle())
                     .setDescription(event.getDescription());
 
-            EventDateTime start = new EventDateTime()
-                    .setDateTime(new DateTime(event.getStartTime().toString()))
-                    .setTimeZone(event.getTimezone());
+            ZoneId zoneId = event.getTimezone() != null ? ZoneId.of(event.getTimezone()) : ZoneId.of("Europe/Kyiv");
 
-            EventDateTime end = new EventDateTime()
-                    .setDateTime(new DateTime(event.getEndTime().toString()))
-                    .setTimeZone(event.getTimezone());
+            DateTime startDateTime = new DateTime(
+                    Date.from(event.getStartTime().atZone(zoneId).toInstant())
+            );
+            DateTime endDateTime = new DateTime(
+                    Date.from(event.getEndTime().atZone(zoneId).toInstant())
+            );
 
-            googleEvent.setStart(start);
-            googleEvent.setEnd(end);
+            googleEvent.setStart(new EventDateTime().setDateTime(startDateTime));
+            googleEvent.setEnd(new EventDateTime().setDateTime(endDateTime));
 
             if (participantEmails != null && !participantEmails.isEmpty()) {
-
                 List<EventAttendee> attendees = participantEmails.stream()
                         .map(email -> new EventAttendee()
                                 .setEmail(email)
                                 .setResponseStatus("needsAction"))
                         .collect(Collectors.toList());
-
                 googleEvent.setAttendees(attendees);
-
                 log.info("Added {} attendees", attendees.size());
             }
 
