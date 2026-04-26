@@ -3,12 +3,10 @@ package com.example.project.entity;
 
 import com.example.project.enums.EventStatus;
 import com.example.project.enums.EventType;
-import io.minio.EnableObjectLegalHoldArgs;
 import jakarta.persistence.*;
 import lombok.*;
 
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.UUID;
 
 @Data

@@ -25,9 +25,13 @@ public class CalendarEventCommandServiceImpl implements CalendarEventCommandServ
     private final CalendarEventMapper mapper;
     private final SecurityCheckerServiceImpl securityService;
     private final DateTimeService dateTimeService;
+    private final GoogleCalendarService googleCalendarService;
+    private final EmailService emailService;
 
     @Override
     public CalendarEventDto createEvent(CalendarEventDto dto) {
+
+        log.info("Creating calendar event: {}", dto.getTitle());
 
         UUID userId = securityService.getCurrentUserId();
 
@@ -45,7 +49,39 @@ public class CalendarEventCommandServiceImpl implements CalendarEventCommandServ
                 .updatedAt(java.time.LocalDateTime.now())
                 .build();
 
-        return mapper.toDto(repository.save(event));
+        CalendarEvent savedEvent = repository.save(event);
+
+        log.info("Event saved in DB with id={}", savedEvent.getId());
+
+        try {
+            if (dto.getGoogleAccessToken() != null && !dto.getGoogleAccessToken().isBlank()) {
+
+                googleCalendarService.createEvent(
+                        savedEvent,
+                        dto.getGoogleAccessToken(),
+                        dto.getParticipantsEmails()
+                );
+
+                log.info("Event pushed to Google Calendar");
+
+            } else {
+                log.warn("Google access token is missing → skipping Google sync");
+            }
+
+        } catch (Exception e) {
+            log.error("Failed to sync with Google Calendar: {}", e.getMessage(), e);
+        }
+
+        try {
+            if (dto.getParticipantsEmails() != null && !dto.getParticipantsEmails().isEmpty()) {
+                emailService.sendEventNotification(savedEvent, dto.getParticipantsEmails());
+                log.info("Notifications sent to participants");
+            }
+        } catch (Exception e) {
+            log.error("Failed to send email notifications: {}", e.getMessage());
+        }
+
+        return mapper.toDto(savedEvent);
     }
 
     @Override

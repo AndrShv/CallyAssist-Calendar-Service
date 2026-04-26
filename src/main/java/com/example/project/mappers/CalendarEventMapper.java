@@ -3,9 +3,10 @@ package com.example.project.mappers;
 
 import com.example.project.dto.CalendarEventDto;
 import com.example.project.entity.CalendarEvent;
+import org.springframework.stereotype.Component;
 
 import java.time.Duration;
-
+@Component
 public class CalendarEventMapper {
 
     public static CalendarEvent toEntity(CalendarEventDto dto) {
