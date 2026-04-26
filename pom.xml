@@ -267,6 +267,12 @@
       <artifactId>spring-cloud-starter-openfeign</artifactId>
     </dependency>
 
+    <dependency>
+      <groupId>com.google.apis</groupId>
+      <artifactId>google-api-services-calendar</artifactId>
+      <version>v3-rev411-1.25.0</version>
+      <scope>compile</scope>
+    </dependency>
 
   </dependencies>
   <dependencyManagement>
