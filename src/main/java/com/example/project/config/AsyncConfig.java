@@ -19,7 +19,7 @@ public class AsyncConfig {
         executor.setCorePoolSize(5);
         executor.setMaxPoolSize(10);
         executor.setQueueCapacity(500);
-        executor.setThreadNamePrefix("ChatAsync-");
+        executor.setThreadNamePrefix("CalendarAsync-");
         executor.initialize();
         return new DelegatingSecurityContextExecutor(executor);
     }
