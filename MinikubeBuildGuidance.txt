@@ -5,7 +5,7 @@ mvn clean package -DskipTests
 eval $(minikube docker-env)
 
 # Собираем образ для нашего приложения, используя Docker внутри миникуба
-docker build -t calendar-service:v1 .
+docker build -t calendar-service:v2 .
 
 # Теперь, когда образ построен, мы можем создать деплоймент и сервис для нашего приложения
 kubectl apply -f k8s/db/
@@ -49,6 +49,6 @@ kubectl create secret generic calendar-service-secrets \
 # Что бы обновить образ, нужно сначала удалить старый образ из миникуба, а затем построить новый. Вот как это сделать:
 1) Пересобери JAR:  mvn clean package -DskipTests
 2) Обнови образ в Minikube:   eval $(minikube docker-env)
-3) Обновить версию в Deployment:   docker build -t auth-service:v1 .
-4) Подставь новый Image:  kubectl set image deployment/auth-service auth-service=auth-service:v3
-3) Перезапусти под:   kubectl rollout restart deployment auth-service
+3) Обновить версию в Deployment:   docker build -t calendar-service:v1 .
+4) Подставь новый Image:  kubectl set image deployment/calendar-service calendar-service=calendar-service:v2
+3) Перезапусти под:   kubectl rollout restart deployment calendar-service
