@@ -116,4 +116,69 @@ public class GoogleCalendarService {
             log.error("Error deleting Google event {}: {}", googleEventId, e.getMessage());
         }
     }
+    @lombok.Data
+    @lombok.AllArgsConstructor
+    public static class GoogleEventResult {
+        private String googleEventId;
+        private String meetLink;
+    }
+
+    public GoogleEventResult createEventWithMeet(CalendarEvent event,
+                                                 String accessToken,
+                                                 List<String> participantEmails) {
+        try {
+            String cleanToken = accessToken.replace("Bearer ", "");
+            HttpRequestInitializer requestInitializer =
+                    new HttpCredentialsAdapter(
+                            GoogleCredentials.create(new AccessToken(cleanToken, null))
+                    );
+
+            Calendar service = new Calendar.Builder(
+                    GoogleNetHttpTransport.newTrustedTransport(),
+                    JacksonFactory.getDefaultInstance(),
+                    requestInitializer
+            ).setApplicationName("Cally").build();
+
+            Event googleEvent = new Event()
+                    .setSummary(event.getTitle())
+                    .setDescription(event.getDescription());
+
+            // Настройка генерации Google Meet
+            ConferenceData conferenceData = new ConferenceData()
+                    .setCreateRequest(new CreateConferenceRequest()
+                            .setRequestId(UUID.randomUUID().toString())
+                            .setConferenceSolutionKey(new ConferenceSolutionKey().setType("hangoutsMeet")));
+            googleEvent.setConferenceData(conferenceData);
+
+            ZoneId zoneId = event.getTimezone() != null ? ZoneId.of(event.getTimezone()) : ZoneId.of("Europe/Kyiv");
+
+            DateTime startDateTime = new DateTime(Date.from(event.getStartTime().atZone(zoneId).toInstant()));
+            DateTime endDateTime = new DateTime(Date.from(event.getEndTime().atZone(zoneId).toInstant()));
+
+            googleEvent.setStart(new EventDateTime().setDateTime(startDateTime));
+            googleEvent.setEnd(new EventDateTime().setDateTime(endDateTime));
+
+            if (participantEmails != null && !participantEmails.isEmpty()) {
+                List<EventAttendee> attendees = participantEmails.stream()
+                        .map(email -> new EventAttendee().setEmail(email).setResponseStatus("needsAction"))
+                        .collect(Collectors.toList());
+                googleEvent.setAttendees(attendees);
+            }
+
+            Event created = service.events()
+                    .insert("primary", googleEvent)
+                    .setConferenceDataVersion(1)
+                    .setSendUpdates("all")
+                    .execute();
+
+            log.info("Google event created: {}, Meet: {}", created.getId(), created.getHangoutLink());
+
+            return new GoogleEventResult(created.getId(), created.getHangoutLink());
+
+        } catch (Exception e) {
+            log.error("Google Calendar error: {}", e.getMessage(), e);
+            return null;
+        }
+    }
+
 }

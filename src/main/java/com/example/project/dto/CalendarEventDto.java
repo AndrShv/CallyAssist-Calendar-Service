@@ -42,4 +42,6 @@ public class CalendarEventDto {
     private String googleAccessToken;
 
     private String googleEventId;
+
+    private String googleMeetLink;
 }
