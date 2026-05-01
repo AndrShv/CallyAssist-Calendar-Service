@@ -49,6 +49,10 @@ public class CalendarEvent {
     @Column(name = "duration", nullable = false)
     private Double duration;
 
+    @Column(name = "google_event_id")
+    private String googleEventId;
+
+
     @Column(name = "timezone")
     private String timezone;
 

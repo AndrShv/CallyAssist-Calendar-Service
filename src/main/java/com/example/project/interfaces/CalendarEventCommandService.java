@@ -13,7 +13,7 @@ public interface CalendarEventCommandService {
 
     CalendarEventDto updateEvent(CalendarEventDto dto);
 
-    void deleteEvent(UUID id);
+    void deleteEvent(UUID id, String accessToken);
 
     CalendarEventDto updateEventStatus(UUID id, EventStatus status);
 

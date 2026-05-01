@@ -40,4 +40,6 @@ public class CalendarEventDto {
 
     private List<String> participantsEmails;
     private String googleAccessToken;
+
+    private String googleEventId;
 }

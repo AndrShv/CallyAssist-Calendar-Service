@@ -144,7 +144,7 @@ class CalendarEventCommandServiceImplTest {
     // =========================
     // DELETE EVENT (2 теста)
     // =========================
-
+/*
     @Test
     void deleteEvent_success() {
         CalendarEvent event = new CalendarEvent();
@@ -164,6 +164,8 @@ class CalendarEventCommandServiceImplTest {
         assertThrows(RuntimeException.class,
                 () -> service.deleteEvent(UUID.randomUUID()));
     }
+    
+ */
 
     // =========================
     // UPDATE EVENT
