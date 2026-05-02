@@ -1,6 +1,7 @@
 package com.example.project.service;
 
 import com.example.project.entity.CalendarEvent;
+import com.google.api.client.googleapis.auth.oauth2.GoogleCredential;
 import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
 import com.google.api.client.http.HttpRequestInitializer;
 import com.google.api.client.json.jackson2.JacksonFactory;
@@ -10,6 +11,8 @@ import com.google.api.services.calendar.model.*;
 import com.google.auth.http.HttpCredentialsAdapter;
 import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.GoogleCredentials;
+import lombok.AllArgsConstructor;
+import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -97,27 +100,15 @@ public class GoogleCalendarService {
         }
 
         try {
-            String cleanToken = accessToken.replace("Bearer ", "");
-
-            HttpRequestInitializer requestInitializer =
-                    new HttpCredentialsAdapter(
-                            GoogleCredentials.create(new AccessToken(cleanToken, null))
-                    );
-
-            Calendar service = new Calendar.Builder(
-                    GoogleNetHttpTransport.newTrustedTransport(),
-                    JacksonFactory.getDefaultInstance(),
-                    requestInitializer
-            ).setApplicationName("Cally").build();
-
+            Calendar service = buildCalendarService(accessToken);
             service.events().delete("primary", googleEventId).execute();
-            log.info("Google event deleted successfully: {}", googleEventId);
+            log.info("✅ Google event deleted successfully: {}", googleEventId);
         } catch (Exception e) {
-            log.error("Error deleting Google event {}: {}", googleEventId, e.getMessage());
+            log.error("❌ Error deleting Google event {}: {}", googleEventId, e.getMessage());
         }
     }
-    @lombok.Data
-    @lombok.AllArgsConstructor
+    @Data
+    @AllArgsConstructor
     public static class GoogleEventResult {
         private String googleEventId;
         private String meetLink;
@@ -127,58 +118,65 @@ public class GoogleCalendarService {
                                                  String accessToken,
                                                  List<String> participantEmails) {
         try {
-            String cleanToken = accessToken.replace("Bearer ", "");
-            HttpRequestInitializer requestInitializer =
-                    new HttpCredentialsAdapter(
-                            GoogleCredentials.create(new AccessToken(cleanToken, null))
-                    );
+            // 1. Подготовка сервиса (используем GoogleCredential для работы без Refresh Token)
+            Calendar service = buildCalendarService(accessToken);
 
-            Calendar service = new Calendar.Builder(
-                    GoogleNetHttpTransport.newTrustedTransport(),
-                    JacksonFactory.getDefaultInstance(),
-                    requestInitializer
-            ).setApplicationName("Cally").build();
-
+            // 2. Формирование тела события
             Event googleEvent = new Event()
                     .setSummary(event.getTitle())
                     .setDescription(event.getDescription());
 
-            // Настройка генерации Google Meet
+            // 3. Настройка Google Meet
             ConferenceData conferenceData = new ConferenceData()
                     .setCreateRequest(new CreateConferenceRequest()
                             .setRequestId(UUID.randomUUID().toString())
                             .setConferenceSolutionKey(new ConferenceSolutionKey().setType("hangoutsMeet")));
             googleEvent.setConferenceData(conferenceData);
 
+            // 4. Настройка времени
             ZoneId zoneId = event.getTimezone() != null ? ZoneId.of(event.getTimezone()) : ZoneId.of("Europe/Kyiv");
-
             DateTime startDateTime = new DateTime(Date.from(event.getStartTime().atZone(zoneId).toInstant()));
             DateTime endDateTime = new DateTime(Date.from(event.getEndTime().atZone(zoneId).toInstant()));
 
             googleEvent.setStart(new EventDateTime().setDateTime(startDateTime));
             googleEvent.setEnd(new EventDateTime().setDateTime(endDateTime));
 
+            // 5. Добавление участников
             if (participantEmails != null && !participantEmails.isEmpty()) {
                 List<EventAttendee> attendees = participantEmails.stream()
                         .map(email -> new EventAttendee().setEmail(email).setResponseStatus("needsAction"))
                         .collect(Collectors.toList());
                 googleEvent.setAttendees(attendees);
+                log.info("Added {} attendees to Google Event", attendees.size());
             }
 
+            // 6. Выполнение запроса
             Event created = service.events()
                     .insert("primary", googleEvent)
-                    .setConferenceDataVersion(1)
+                    .setConferenceDataVersion(1) // Важно для Meet
                     .setSendUpdates("all")
                     .execute();
 
-            log.info("Google event created: {}, Meet: {}", created.getId(), created.getHangoutLink());
+            log.info("✅ Google event created: id={}, Meet: {}", created.getId(), created.getHangoutLink());
 
             return new GoogleEventResult(created.getId(), created.getHangoutLink());
 
         } catch (Exception e) {
-            log.error("Google Calendar error: {}", e.getMessage(), e);
+            log.error("❌ Google Calendar creation error: {}", e.getMessage(), e);
             return null;
         }
+    }
+
+    private Calendar buildCalendarService(String accessToken) throws Exception {
+        String cleanToken = accessToken.replace("Bearer ", "").trim();
+
+        GoogleCredential credential = new GoogleCredential().setAccessToken(cleanToken);
+
+        return new Calendar.Builder(
+                GoogleNetHttpTransport.newTrustedTransport(),
+                JacksonFactory.getDefaultInstance(),
+                credential
+        ).setApplicationName("Cally").build();
     }
 
 }
