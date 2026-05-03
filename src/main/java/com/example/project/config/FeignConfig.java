@@ -1,33 +1,32 @@
 package com.example.project.config;
 
 import feign.RequestInterceptor;
-import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+
 
 @Configuration
-@RequiredArgsConstructor
 public class FeignConfig {
-
-    private final OAuth2AuthorizedClientService authorizedClientService;
 
     @Bean
     public RequestInterceptor requestInterceptor() {
         return template -> {
-            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
 
-            if (auth == null) return;
+            String token = TokenContext.getToken();
+            if (token == null) {
+                ServletRequestAttributes attrs =
+                        (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
 
-            Object token = auth.getCredentials();
+                if (attrs != null) {
+                    token = attrs.getRequest().getHeader("Authorization");
+                }
+            }
 
-            if (token instanceof String jwt) {
-                template.header("Authorization", "Bearer " + jwt);
+            if (token != null && token.startsWith("Bearer ")) {
+                template.header("Authorization", token);
             }
         };
     }
-
 }
-
