@@ -27,6 +27,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Slf4j
 public class GoogleCalendarService {
+    
 
     public String createEvent(CalendarEvent event,
                               String accessToken,
@@ -93,6 +94,49 @@ public class GoogleCalendarService {
         }
     }
 
+    public void updateEvent(CalendarEvent event,
+                            String accessToken,
+                            List<String> participantEmails) {
+        try {
+            Calendar service = buildCalendarService(accessToken);
+
+            Event googleEvent = new Event()
+                    .setSummary(event.getTitle())
+                    .setDescription(event.getDescription());
+
+            ZoneId zoneId = event.getTimezone() != null
+                    ? ZoneId.of(event.getTimezone())
+                    : ZoneId.of("Europe/Kyiv");
+
+            DateTime start = new DateTime(
+                    Date.from(event.getStartTime().atZone(zoneId).toInstant())
+            );
+            DateTime end = new DateTime(
+                    Date.from(event.getEndTime().atZone(zoneId).toInstant())
+            );
+
+            googleEvent.setStart(new EventDateTime().setDateTime(start));
+            googleEvent.setEnd(new EventDateTime().setDateTime(end));
+
+            if (participantEmails != null && !participantEmails.isEmpty()) {
+                List<EventAttendee> attendees = participantEmails.stream()
+                        .map(email -> new EventAttendee().setEmail(email))
+                        .toList();
+                googleEvent.setAttendees(attendees);
+            }
+
+            service.events()
+                    .update("primary", event.getGoogleEventId(), googleEvent)
+                    .setSendUpdates("all")
+                    .execute();
+
+            log.info("✅ Google event UPDATED: {}", event.getGoogleEventId());
+
+        } catch (Exception e) {
+            log.error("❌ Google update error: {}", e.getMessage(), e);
+        }
+    }
+
     public void deleteEvent(String googleEventId, String accessToken) {
         if (googleEventId == null || googleEventId.isBlank()) {
             log.warn("Cannot delete event: googleEventId is null or empty");
@@ -102,6 +146,7 @@ public class GoogleCalendarService {
         try {
             Calendar service = buildCalendarService(accessToken);
             service.events().delete("primary", googleEventId).execute();
+
             log.info("✅ Google event deleted successfully: {}", googleEventId);
         } catch (Exception e) {
             log.error("❌ Error deleting Google event {}: {}", googleEventId, e.getMessage());
@@ -118,15 +163,12 @@ public class GoogleCalendarService {
                                                  String accessToken,
                                                  List<String> participantEmails) {
         try {
-            // 1. Подготовка сервиса (используем GoogleCredential для работы без Refresh Token)
             Calendar service = buildCalendarService(accessToken);
 
-            // 2. Формирование тела события
             Event googleEvent = new Event()
                     .setSummary(event.getTitle())
                     .setDescription(event.getDescription());
 
-            // 3. Настройка Google Meet
             ConferenceData conferenceData = new ConferenceData()
                     .setCreateRequest(new CreateConferenceRequest()
                             .setRequestId(UUID.randomUUID().toString())

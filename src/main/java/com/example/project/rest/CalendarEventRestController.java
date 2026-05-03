@@ -35,10 +35,12 @@ public class CalendarEventRestController {
         log.info("REST: update event id -> {}", dto.getId());
         return commandService.updateEvent(dto);
     }
+
     @DeleteMapping("/{id}")
-    public void delete(@PathVariable UUID id, @RequestHeader("Authorization") String authHeader) {
-        log.info("REST: delete event id -> {}", id);
-        commandService.deleteEvent(id, authHeader);
+    public void delete(@PathVariable UUID id,
+                       @RequestHeader("Authorization") String authHeader,
+                       @RequestBody(required = false) List<String> emails) {
+        commandService.deleteEvent(id, authHeader, emails);
     }
 
     @PatchMapping("/{id}/status")

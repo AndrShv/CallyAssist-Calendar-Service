@@ -5,6 +5,7 @@ import com.example.project.enums.EventStatus;
 import com.example.project.enums.EventType;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 public interface CalendarEventCommandService {
@@ -13,7 +14,7 @@ public interface CalendarEventCommandService {
 
     CalendarEventDto updateEvent(CalendarEventDto dto);
 
-    void deleteEvent(UUID id, String accessToken);
+    void deleteEvent(UUID id, String accessToken, List<String> emails);
 
     CalendarEventDto updateEventStatus(UUID id, EventStatus status);
 

@@ -13,14 +13,19 @@ public class FeignConfig {
     @Bean
     public RequestInterceptor requestInterceptor() {
         return template -> {
-            ServletRequestAttributes attrs =
-                    (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
 
-            if (attrs != null) {
-                String auth = attrs.getRequest().getHeader("Authorization");
-                if (auth != null && auth.startsWith("Bearer ")) {
-                    template.header("Authorization", auth);
+            String token = TokenContext.getToken();
+            if (token == null) {
+                ServletRequestAttributes attrs =
+                        (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+
+                if (attrs != null) {
+                    token = attrs.getRequest().getHeader("Authorization");
                 }
+            }
+
+            if (token != null && token.startsWith("Bearer ")) {
+                template.header("Authorization", token);
             }
         };
     }

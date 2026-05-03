@@ -22,60 +22,108 @@ public class EmailService {
 
     private final JavaMailSender mailSender;
 
-
-
     @Value("${spring.mail.username}")
     private String senderEmail;
 
+    // ── Публичные методы ───────────────────────────────────────────
 
     public void sendEventNotification(CalendarEvent event,
                                       List<String> emails,
                                       String googleMeetLink) {
-        if (emails == null || emails.isEmpty()) {
-            log.warn("No emails provided for notification");
-            return;
-        }
-
-        for (String email : emails) {
-            try {
-                sendInviteEmail(email, event, googleMeetLink);
-                log.info("✅ Invite email sent to {}", email);
-            } catch (Exception e) {
-                log.error("❌ Failed to send email to {}: {}", email, e.getMessage(), e);
-            }
-        }
+        send(event, emails, googleMeetLink, IcsMethod.REQUEST, "invite");
     }
 
     public void sendEventNotification(CalendarEvent event, List<String> emails) {
         sendEventNotification(event, emails, null);
     }
 
-    // ── Приватные методы ───────────────────────────────────────────
+    public void sendEventUpdatedNotification(CalendarEvent event,
+                                             List<String> emails,
+                                             String googleMeetLink,
+                                             int sequence) {
+        send(event, emails, googleMeetLink, IcsMethod.REQUEST, "update", sequence);
+    }
 
-    private void sendInviteEmail(String to, CalendarEvent event, String meetLink) throws Exception {
+    public void sendEventCancelledNotification(CalendarEvent event, List<String> emails) {
+        send(event, emails, null, IcsMethod.CANCEL, "cancel", 0);
+    }
+
+    // ── Внутренняя логика ──────────────────────────────────────────
+
+    private enum IcsMethod { REQUEST, CANCEL }
+
+    private void send(CalendarEvent event, List<String> emails,
+                      String meetLink, IcsMethod method, String type) {
+        send(event, emails, meetLink, method, type, 0);
+    }
+
+    private void send(CalendarEvent event, List<String> emails,
+                      String meetLink, IcsMethod method, String type, int sequence) {
+        if (emails == null || emails.isEmpty()) {
+            log.warn("No emails for notification type={}", type);
+            return;
+        }
+        for (String email : emails) {
+            try {
+                sendEmail(email, event, meetLink, method, type, sequence);
+                log.info("✅ Email [{}] sent to {}", type, email);
+            } catch (Exception e) {
+                log.error("❌ Failed to send [{}] to {}: {}", type, email, e.getMessage(), e);
+            }
+        }
+    }
+
+    private void sendEmail(String to, CalendarEvent event, String meetLink,
+                           IcsMethod method, String type, int sequence) throws Exception {
         MimeMessage message = mailSender.createMimeMessage();
-
         MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
         helper.setFrom(senderEmail);
         helper.setTo(to);
-        helper.setSubject("📅 Приглашение: " + event.getTitle());
+        helper.setSubject(buildSubject(event, type));
+        helper.setText(buildHtmlBody(event, meetLink, type), true);
 
-        helper.setText(buildHtmlBody(event, meetLink), true);
-
-        String icsContent = buildIcsContent(event, to, meetLink);
+        String icsContent = buildIcsContent(event, to, meetLink, method, sequence);
         helper.addAttachment(
                 "invite.ics",
                 new org.springframework.core.io.ByteArrayResource(icsContent.getBytes("UTF-8")),
-                "text/calendar; method=REQUEST; charset=UTF-8"
+                "text/calendar; method=" + method.name() + "; charset=UTF-8"
         );
 
         mailSender.send(message);
     }
 
-    private String buildHtmlBody(CalendarEvent event, String meetLink) {
-        DateTimeFormatter fmt = DateTimeFormatter.ofPattern(
-                "d MMMM yyyy, HH:mm", new Locale("ru"));
+    private String buildSubject(CalendarEvent event, String type) {
+        return switch (type) {
+            case "invite" -> "📅 Приглашение: " + event.getTitle();
+            case "update" -> "✏️ Обновление встречи: " + event.getTitle();
+            case "cancel" -> "❌ Встреча отменена: " + event.getTitle();
+            default -> "📅 " + event.getTitle();
+        };
+    }
+
+    // ── HTML тело ─────────────────────────────────────────────────
+
+    private String buildHtmlBody(CalendarEvent event, String meetLink, String type) {
+        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("d MMMM yyyy, HH:mm", new Locale("ru"));
+
+        String headerColor = switch (type) {
+            case "cancel" -> "#EF4444";
+            case "update" -> "#F59E0B";
+            default -> "#7C3AED";
+        };
+
+        String headerIcon = switch (type) {
+            case "cancel" -> "❌";
+            case "update" -> "✏️";
+            default -> "📅";
+        };
+
+        String headerText = switch (type) {
+            case "cancel" -> "Встреча отменена";
+            case "update" -> "Встреча обновлена";
+            default -> "Приглашение на встречу";
+        };
 
         StringBuilder html = new StringBuilder();
         html.append("<!DOCTYPE html><html><head><meta charset='UTF-8'></head>");
@@ -83,17 +131,23 @@ public class EmailService {
         html.append("<div style='max-width: 600px; margin: 30px auto; background: white;");
         html.append(" border-radius: 12px; padding: 30px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);'>");
 
-        html.append("<h2 style='color: #7C3AED; margin-top: 0;'>📅 Приглашение на встречу</h2>");
+        html.append("<h2 style='color: ").append(headerColor).append("; margin-top: 0;'>")
+                .append(headerIcon).append(" ").append(headerText).append("</h2>");
         html.append("<hr style='border: none; border-top: 1px solid #E5E7EB; margin: 20px 0;'>");
 
-        html.append("<table style='width: 100%; border-collapse: collapse;'>");
-
-        appendRow(html, "📌 Название", event.getTitle());
-
-        if (event.getDescription() != null && !event.getDescription().isBlank()) {
-            appendRow(html, "📝 Описание", event.getDescription());
+        if ("cancel".equals(type)) {
+            html.append("<p style='color: #EF4444; font-weight: bold;'>")
+                    .append("Это событие было отменено и удалено из вашего календаря.")
+                    .append("</p>");
         }
 
+        html.append("<table style='width: 100%; border-collapse: collapse;'>");
+        appendRow(html, "📌 Название", event.getTitle());
+
+        if (event.getDescription() != null && !event.getDescription().isBlank()
+                && !"cancel".equals(type)) {
+            appendRow(html, "📝 Описание", event.getDescription());
+        }
         if (event.getStartTime() != null) {
             appendRow(html, "🕐 Начало", event.getStartTime().format(fmt));
         }
@@ -103,29 +157,30 @@ public class EmailService {
         if (event.getTimezone() != null) {
             appendRow(html, "🌍 Часовой пояс", event.getTimezone());
         }
-
         html.append("</table>");
 
-        if (meetLink != null && !meetLink.isBlank()) {
+        if (meetLink != null && !meetLink.isBlank() && !"cancel".equals(type)) {
             html.append("<div style='margin: 24px 0; text-align: center;'>");
             html.append("<a href='").append(meetLink).append("' ")
                     .append("style='background-color: #7C3AED; color: white; padding: 14px 28px; ")
-                    .append("text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 16px;")
-                    .append("display: inline-block;'>")
+                    .append("text-decoration: none; border-radius: 8px; font-weight: bold; ")
+                    .append("font-size: 16px; display: inline-block;'>")
                     .append("🎥 Подключиться к Google Meet")
                     .append("</a>");
             html.append("<p style='color: #6B7280; font-size: 12px; margin-top: 8px;'>")
-                    .append("Ссылка: <a href='").append(meetLink).append("'>").append(meetLink).append("</a>")
-                    .append("</p>");
+                    .append("Ссылка: <a href='").append(meetLink).append("'>")
+                    .append(meetLink).append("</a></p>");
             html.append("</div>");
         }
 
         html.append("<hr style='border: none; border-top: 1px solid #E5E7EB; margin: 20px 0;'>");
         html.append("<p style='color: #9CA3AF; font-size: 12px; text-align: center;'>");
-        html.append("Это приглашение от <b>Cally AI</b>.<br>");
-        html.append("Откройте вложение <b>invite.ics</b> чтобы добавить в Apple Calendar или Outlook.");
+        if ("cancel".equals(type)) {
+            html.append("Событие автоматически удалится из вашего календаря после открытия вложения.");
+        } else {
+            html.append("Откройте вложение <b>invite.ics</b> для добавления в Apple Calendar или Outlook.");
+        }
         html.append("</p>");
-
         html.append("</div></body></html>");
         return html.toString();
     }
@@ -139,26 +194,20 @@ public class EmailService {
                 .append("</tr>");
     }
 
-    private String buildIcsContent(CalendarEvent event, String attendeeEmail, String meetLink) {
+    // ── .ics builder ──────────────────────────────────────────────
+
+    private String buildIcsContent(CalendarEvent event, String attendeeEmail,
+                                   String meetLink, IcsMethod method, int sequence) {
         DateTimeFormatter icsFormat = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'");
 
         ZoneId zone = event.getTimezone() != null
                 ? ZoneId.of(event.getTimezone())
                 : ZoneId.of("Europe/Kyiv");
 
-        String start = event.getStartTime()
-                .atZone(zone)
-                .withZoneSameInstant(ZoneId.of("UTC"))
-                .format(icsFormat);
-
-        String end = event.getEndTime()
-                .atZone(zone)
-                .withZoneSameInstant(ZoneId.of("UTC"))
-                .format(icsFormat);
-
         String now = java.time.LocalDateTime.now()
                 .atZone(ZoneId.of("UTC"))
                 .format(icsFormat);
+
 
         String uid = (event.getId() != null ? event.getId().toString() : UUID.randomUUID().toString())
                 + "@cally.app";
@@ -166,29 +215,49 @@ public class EmailService {
         StringBuilder ics = new StringBuilder();
         ics.append("BEGIN:VCALENDAR\r\n");
         ics.append("VERSION:2.0\r\n");
-        ics.append("PRODID:-//Cally AI Assistant//RU\r\n");
+        ics.append("PRODID:-//Cally AI//RU\r\n");
         ics.append("CALSCALE:GREGORIAN\r\n");
-        ics.append("METHOD:REQUEST\r\n");
+        ics.append("METHOD:").append(method.name()).append("\r\n");
 
         ics.append("BEGIN:VEVENT\r\n");
         ics.append("UID:").append(uid).append("\r\n");
         ics.append("DTSTAMP:").append(now).append("\r\n");
-        ics.append("DTSTART:").append(start).append("\r\n");
-        ics.append("DTEND:").append(end).append("\r\n");
+
+        if (event.getStartTime() != null) {
+            String start = event.getStartTime()
+                    .atZone(zone).withZoneSameInstant(ZoneId.of("UTC"))
+                    .format(icsFormat);
+            ics.append("DTSTART:").append(start).append("\r\n");
+        }
+        if (event.getEndTime() != null) {
+            String end = event.getEndTime()
+                    .atZone(zone).withZoneSameInstant(ZoneId.of("UTC"))
+                    .format(icsFormat);
+            ics.append("DTEND:").append(end).append("\r\n");
+        }
+
         ics.append("SUMMARY:").append(sanitize(event.getTitle())).append("\r\n");
 
-        String description = event.getDescription() != null ? event.getDescription() : "";
-        if (meetLink != null && !meetLink.isBlank()) {
-            description += (description.isBlank() ? "" : "\n\n") + "Google Meet: " + meetLink;
-        }
-        if (!description.isBlank()) {
-            ics.append("DESCRIPTION:").append(sanitize(description)).append("\r\n");
+        if (method == IcsMethod.CANCEL) {
+            ics.append("STATUS:CANCELLED\r\n");
+        } else {
+            ics.append("STATUS:CONFIRMED\r\n");
         }
 
-        if (meetLink != null && !meetLink.isBlank()) {
-            ics.append("URL:").append(meetLink).append("\r\n");
-            ics.append("X-GOOGLE-HANGOUT:").append(meetLink).append("\r\n");
-            ics.append("CONFERENCE;VALUE=URI:").append(meetLink).append("\r\n");
+        if (method != IcsMethod.CANCEL) {
+            String description = event.getDescription() != null ? event.getDescription() : "";
+            if (meetLink != null && !meetLink.isBlank()) {
+                description += (description.isBlank() ? "" : "\n\n") + "Google Meet: " + meetLink;
+            }
+            if (!description.isBlank()) {
+                ics.append("DESCRIPTION:").append(sanitize(description)).append("\r\n");
+            }
+
+            if (meetLink != null && !meetLink.isBlank()) {
+                ics.append("URL:").append(meetLink).append("\r\n");
+                ics.append("X-GOOGLE-HANGOUT:").append(meetLink).append("\r\n");
+                ics.append("CONFERENCE;VALUE=URI:").append(meetLink).append("\r\n");
+            }
         }
 
         ics.append("ORGANIZER;CN=Cally AI:MAILTO:").append(senderEmail).append("\r\n");
@@ -198,16 +267,19 @@ public class EmailService {
                 .append("CN=").append(attendeeEmail).append(":")
                 .append("MAILTO:").append(attendeeEmail).append("\r\n");
 
-        ics.append("STATUS:CONFIRMED\r\n");
+
+        ics.append("SEQUENCE:").append(sequence).append("\r\n");
+
         ics.append("TRANSP:OPAQUE\r\n");
-        ics.append("SEQUENCE:0\r\n");
         ics.append("CLASS:PUBLIC\r\n");
 
-        ics.append("BEGIN:VALARM\r\n");
-        ics.append("ACTION:DISPLAY\r\n");
-        ics.append("DESCRIPTION:Напоминание о встрече: ").append(sanitize(event.getTitle())).append("\r\n");
-        ics.append("TRIGGER:-PT15M\r\n");
-        ics.append("END:VALARM\r\n");
+        if (method != IcsMethod.CANCEL) {
+            ics.append("BEGIN:VALARM\r\n");
+            ics.append("ACTION:DISPLAY\r\n");
+            ics.append("DESCRIPTION:Напоминание: ").append(sanitize(event.getTitle())).append("\r\n");
+            ics.append("TRIGGER:-PT15M\r\n");
+            ics.append("END:VALARM\r\n");
+        }
 
         ics.append("END:VEVENT\r\n");
         ics.append("END:VCALENDAR\r\n");

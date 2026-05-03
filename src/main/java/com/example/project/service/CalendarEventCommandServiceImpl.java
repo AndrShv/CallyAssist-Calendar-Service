@@ -115,71 +115,107 @@ public class CalendarEventCommandServiceImpl implements CalendarEventCommandServ
     }
 
     @Override
-    public void deleteEvent(UUID id, String accessToken) {
+    public void deleteEvent(UUID id, String accessToken, List<String> emails) {
+
         CalendarEvent event = repository.findById(id)
                 .orElseThrow(() -> new CalendarEventNotFoundByIdException("Event not found: " + id));
 
         securityService.checkOwnership(event.getUserId());
 
-        // Удаляем из Google Calendar если есть googleEventId
+        // ── GOOGLE DELETE ─────────────────────────────
         if (event.getGoogleEventId() != null && !event.getGoogleEventId().isBlank()) {
             try {
                 String token = accessToken != null && accessToken.startsWith("Bearer ")
                         ? accessToken.substring(7)
                         : accessToken;
+
                 googleCalendarService.deleteEvent(event.getGoogleEventId(), token);
+
                 log.info("Deleted from Google Calendar: {}", event.getGoogleEventId());
             } catch (Exception e) {
                 log.error("Failed to delete from Google Calendar: {}", e.getMessage());
             }
         }
 
-        repository.delete(event);
-        log.info("✅ Event deleted from DB. id={}", id);
-    }
+        // ── EMAIL CANCEL ──────────────────────────────
+        if (emails != null && !emails.isEmpty()) {
+            try {
+                emailService.sendEventCancelledNotification(event, emails);
+            } catch (Exception e) {
+                log.error("Failed to send cancel emails: {}", e.getMessage(), e);
+            }
+        }
 
-    // Для вызова без токена (из REST напрямую)
-    public void deleteEvent(UUID id) {
-        deleteEvent(id, null);
+        repository.delete(event);
+
+        log.info("✅ Event deleted from DB. id={}", id);
     }
 
     @Override
     public CalendarEventDto updateEvent(CalendarEventDto dto) {
+
         CalendarEvent event = repository.findById(dto.getId())
                 .orElseThrow(() -> new CalendarEventNotFoundByIdException("Event not found: " + dto.getId()));
 
         securityService.checkOwnership(event.getUserId());
 
+        // ── UPDATE FIELDS ─────────────────────────────
+
         if (dto.getTitle() != null && !dto.getTitle().isBlank()) {
             event.setTitle(dto.getTitle());
         }
+
         if (dto.getDescription() != null) {
             event.setDescription(dto.getDescription());
         }
+
         if (dto.getStartTime() != null) {
             event.setStartTime(dateTimeService.trim(dto.getStartTime()));
         }
+
         if (dto.getEndTime() != null) {
             event.setEndTime(dateTimeService.trim(dto.getEndTime()));
         } else if (dto.getDuration() != null && event.getStartTime() != null) {
             event.setEndTime(event.getStartTime().plusMinutes(dto.getDuration().longValue()));
         }
+
         if (event.getStartTime() != null && event.getEndTime() != null) {
             event.setDuration(dateTimeService.duration(event.getStartTime(), event.getEndTime()));
         }
+
         if (dto.getEventStatus() != null) {
             event.setEventStatus(dto.getEventStatus());
         }
+
         if (dto.getEventType() != null) {
             event.setEventType(dto.getEventType());
         }
 
         event.setUpdatedAt(LocalDateTime.now());
 
-        log.info("✅ Event updated. id={}", event.getId());
-        return mapper.toDto(repository.save(event));
-    }
+        // ── SEQUENCE (ВАЖНО ДЛЯ КАЛЕНДАРЕЙ) ───────────
+        int sequence = event.getSequence() + 1;
+        event.setSequence(sequence);
 
+        CalendarEvent saved = repository.save(event);
+
+        log.info("✅ Event updated. id={}", saved.getId());
+
+        if (dto.getParticipantsEmails() != null && !dto.getParticipantsEmails().isEmpty()) {
+            try {
+                emailService.sendEventUpdatedNotification(
+                        saved,
+                        dto.getParticipantsEmails(),
+                        null, // можно сюда Meet link если есть
+                        sequence
+                );
+            } catch (Exception e) {
+                log.error("Failed to send update emails: {}", e.getMessage(), e);
+            }
+        }
+
+        return mapper.toDto(saved);
+    }
     @Override
     public CalendarEventDto updateEventStatus(UUID id, EventStatus status) {
         CalendarEvent event = repository.findById(id)

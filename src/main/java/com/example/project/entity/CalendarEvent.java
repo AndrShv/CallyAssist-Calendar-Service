@@ -7,6 +7,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 @Data
@@ -61,5 +62,14 @@ public class CalendarEvent {
 
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt ;
+
+    @Column(nullable = false)
+    private int sequence = 0;
+
+
+    @ElementCollection
+    @CollectionTable(name = "event_participants", joinColumns = @JoinColumn(name = "event_id"))
+    @Column(name = "email")
+    private List<String> participantsEmails;
 
 }
