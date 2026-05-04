@@ -33,4 +33,31 @@ public class SecurityCheckerServiceImpl {
             throw new UnauthorizedException("Access denied");
         }
     }
+    public String getToken() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder
+                .getContext()
+                .getAuthentication();
+
+        if (auth == null) {
+            log.warn("⚠️ No authentication found in SecurityContext");
+            return null;
+        }
+
+        Object credentials = auth.getCredentials();
+
+        if (credentials == null) {
+            log.warn("⚠️ Credentials are null in Authentication");
+            return null;
+        }
+
+        String token = credentials.toString();
+
+        if (!token.startsWith("Bearer ")) {
+            token = "Bearer " + token;
+        }
+
+        log.debug("Security: extracted token");
+
+        return token;
+    }
 }

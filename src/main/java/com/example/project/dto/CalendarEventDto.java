@@ -45,6 +45,8 @@ public class CalendarEventDto {
     private String googleEventId;
     private String googleMeetLink;
 
-    private Integer sequence;
+    private int sequence;
+
+    private String requestId;
 
 }

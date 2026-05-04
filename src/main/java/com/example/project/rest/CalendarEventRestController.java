@@ -1,6 +1,5 @@
 package com.example.project.rest;
 
-
 import com.example.project.dto.CalendarEventDto;
 import com.example.project.enums.EventStatus;
 import com.example.project.enums.EventType;
@@ -23,10 +22,9 @@ public class CalendarEventRestController {
     private final CalendarEventCommandServiceImpl commandService;
     private final CalendarEventQueryServiceImpl queryService;
 
-
     @PostMapping
     public CalendarEventDto create(@RequestBody CalendarEventDto dto) {
-        log.info("REST: create event request -> {}", dto.getTitle());
+        log.info("REST: create event -> {}", dto.getTitle());
         return commandService.createEvent(dto);
     }
 
@@ -37,10 +35,9 @@ public class CalendarEventRestController {
     }
 
     @DeleteMapping("/{id}")
-    public void delete(@PathVariable UUID id,
-                       @RequestHeader("Authorization") String authHeader,
-                       @RequestBody(required = false) List<String> emails) {
-        commandService.deleteEvent(id, authHeader, emails);
+    public void delete(@PathVariable UUID id) {
+        log.info("REST: delete event id -> {}", id);
+        commandService.deleteEvent(id);
     }
 
     @PatchMapping("/{id}/status")
@@ -51,7 +48,6 @@ public class CalendarEventRestController {
         log.info("REST: update status -> {} for event {}", status, id);
         return commandService.updateEventStatus(id, status);
     }
-
 
     @PatchMapping("/{id}/type")
     public CalendarEventDto updateType(
@@ -77,7 +73,6 @@ public class CalendarEventRestController {
         log.info("REST: get event by id -> {}", id);
         return queryService.getById(id);
     }
-
 
     @GetMapping("/me")
     public List<CalendarEventDto> getMyEvents() {

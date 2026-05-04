@@ -12,6 +12,7 @@ import com.example.project.mappers.CalendarEventMapper;
 import com.example.project.repository.CalendarEventRepository;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,6 +27,7 @@ import java.util.UUID;
 @Transactional
 public class CalendarEventCommandServiceImpl implements CalendarEventCommandService {
 
+    private final OAuth2AuthorizedClientService authorizedClientService;
     private final CalendarEventRepository repository;
     private final CalendarEventMapper mapper;
     private final SecurityCheckerServiceImpl securityService;
@@ -35,18 +37,45 @@ public class CalendarEventCommandServiceImpl implements CalendarEventCommandServ
 
     @Override
     public CalendarEventDto createEvent(CalendarEventDto dto) {
+
         log.info("Creating calendar event: {}", dto.getTitle());
 
         UUID userId = resolveUserId(dto);
 
+        if (dto.getStartTime() != null && dto.getTitle() != null) {
+
+            boolean exists = repository.existsByUserIdAndStartTimeAndTitle(
+                    userId,
+                    dto.getStartTime(),
+                    dto.getTitle()
+            );
+
+            if (exists) {
+                log.warn("⚠️ Duplicate event detected by business key");
+
+                CalendarEvent existing =
+                        repository.findFirstByUserIdAndStartTimeAndTitle(
+                                userId,
+                                dto.getStartTime(),
+                                dto.getTitle()
+                        );
+
+                return mapper.toDto(existing);
+            }
+        }
+
+        if (dto.getRequestId() != null && repository.existsByRequestId(dto.getRequestId())) {
+            CalendarEvent existing = repository.findByRequestId(dto.getRequestId());
+            return mapper.toDto(existing);
+        }
+
         LocalDateTime start = dateTimeService.trim(dto.getStartTime());
+
         LocalDateTime end = dto.getEndTime() != null
                 ? dateTimeService.trim(dto.getEndTime())
                 : (dto.getDuration() != null && start != null)
                   ? start.plusMinutes(dto.getDuration().longValue())
-                  : start != null ? start.plusHours(1) : null;
-
-        Double duration = dateTimeService.duration(start, end);
+                  : start.plusHours(1);
 
         CalendarEvent event = CalendarEvent.builder()
                 .title(dto.getTitle())
@@ -56,162 +85,146 @@ public class CalendarEventCommandServiceImpl implements CalendarEventCommandServ
                 .eventType(dto.getEventType() != null ? dto.getEventType() : EventType.TASK)
                 .startTime(start)
                 .endTime(end)
-                .duration(duration)
+                .duration(dateTimeService.duration(start, end))
                 .timezone(dto.getTimezone() != null ? dto.getTimezone() : "Europe/Kyiv")
                 .createdAt(LocalDateTime.now())
                 .updatedAt(LocalDateTime.now())
+                .requestId(dto.getRequestId())
                 .build();
 
-        CalendarEvent savedEvent = repository.save(event);
-        log.info("✅ Event saved in DB. id={}, userId={}", savedEvent.getId(), userId);
+        CalendarEvent saved = repository.save(event);
 
-        String googleMeetLink = null;
+        log.info("✅ Event saved in DB: {}", saved.getId());
 
-        if (dto.getGoogleAccessToken() != null && !dto.getGoogleAccessToken().isBlank()) {
+        boolean hasGoogle = dto.getGoogleAccessToken() != null
+                && !dto.getGoogleAccessToken().isBlank();
+
+        String meetLink = null;
+
+        if (hasGoogle) {
+
+            List<String> emails = dto.getParticipantsEmails() != null
+                    ? dto.getParticipantsEmails()
+                    : new ArrayList<>();
+
             try {
-                List<String> emails = dto.getParticipantsEmails() != null
-                        ? dto.getParticipantsEmails()
-                        : new ArrayList<>();
-
-                GoogleCalendarService.GoogleEventResult result = googleCalendarService.createEventWithMeet(
-                        savedEvent,
-                        dto.getGoogleAccessToken(),
-                        emails
-                );
+                GoogleCalendarService.GoogleEventResult result =
+                        googleCalendarService.createEventWithMeet(saved,
+                                dto.getGoogleAccessToken(),
+                                emails);
 
                 if (result != null) {
-                    googleMeetLink = result.getMeetLink();
+                    saved.setGoogleEventId(result.getGoogleEventId());
+                    repository.save(saved);
 
-                    if (result.getGoogleEventId() != null) {
-                        savedEvent.setGoogleEventId(result.getGoogleEventId());
-                        repository.save(savedEvent);
-                        log.info("Google Event ID saved: {}, Meet: {}", result.getGoogleEventId(), googleMeetLink);
-                    }
+                    meetLink = result.getMeetLink();
                 }
 
             } catch (Exception e) {
-                log.error("Failed to sync with Google Calendar: {}", e.getMessage(), e);
-            }
-        } else {
-            log.warn("No Google access token → skipping Google Calendar sync");
-        }
-
-        // ── Email уведомления с Meet ссылкой ──────────────────────
-        List<String> participantEmails = dto.getParticipantsEmails();
-        if (participantEmails != null && !participantEmails.isEmpty()) {
-            try {
-                emailService.sendEventNotification(savedEvent, participantEmails, googleMeetLink);
-                log.info("📧 Notifications sent to {} participants", participantEmails.size());
-            } catch (Exception e) {
-                log.error("Failed to send email notifications: {}", e.getMessage(), e);
+                log.error("Google sync failed: {}", e.getMessage(), e);
             }
         }
 
-        CalendarEventDto result = mapper.toDto(savedEvent);
-        if (googleMeetLink != null) {
-            result.setGoogleMeetLink(googleMeetLink);
+        if (!hasGoogle) {
+            List<String> emails = dto.getParticipantsEmails();
+
+            if (emails != null && !emails.isEmpty()) {
+                emailService.sendEventNotification(saved, emails, null);
+            }
         }
+
+        CalendarEventDto result = mapper.toDto(saved);
+        result.setGoogleMeetLink(meetLink);
+
         return result;
     }
-
     @Override
-    public void deleteEvent(UUID id, String accessToken, List<String> emails) {
-
+    public void deleteEvent(UUID id) {
         CalendarEvent event = repository.findById(id)
-                .orElseThrow(() -> new CalendarEventNotFoundByIdException("Event not found: " + id));
+                .orElseThrow(() -> new CalendarEventNotFoundByIdException("Event not found"));
 
         securityService.checkOwnership(event.getUserId());
 
-        // ── GOOGLE DELETE ─────────────────────────────
-        if (event.getGoogleEventId() != null && !event.getGoogleEventId().isBlank()) {
+        if (event.getGoogleEventId() != null) {
             try {
-                String token = accessToken != null && accessToken.startsWith("Bearer ")
-                        ? accessToken.substring(7)
-                        : accessToken;
+                String userId = securityService.getCurrentUserId().toString();
 
-                googleCalendarService.deleteEvent(event.getGoogleEventId(), token);
+                var client = authorizedClientService.loadAuthorizedClient("google", userId);
 
-                log.info("Deleted from Google Calendar: {}", event.getGoogleEventId());
+                if (client != null && client.getAccessToken() != null) {
+                    String googleToken = client.getAccessToken().getTokenValue();
+                    googleCalendarService.deleteEvent(event.getGoogleEventId(), googleToken);
+                } else {
+                    log.warn("Google Access Token not found for user {}", userId);
+                }
             } catch (Exception e) {
-                log.error("Failed to delete from Google Calendar: {}", e.getMessage());
-            }
-        }
-
-        // ── EMAIL CANCEL ──────────────────────────────
-        if (emails != null && !emails.isEmpty()) {
-            try {
-                emailService.sendEventCancelledNotification(event, emails);
-            } catch (Exception e) {
-                log.error("Failed to send cancel emails: {}", e.getMessage(), e);
+                log.error("Google delete failed: {}", e.getMessage());
             }
         }
 
         repository.delete(event);
-
-        log.info("✅ Event deleted from DB. id={}", id);
+        log.info("Deleted event {}", id);
     }
 
     @Override
     public CalendarEventDto updateEvent(CalendarEventDto dto) {
 
         CalendarEvent event = repository.findById(dto.getId())
-                .orElseThrow(() -> new CalendarEventNotFoundByIdException("Event not found: " + dto.getId()));
+                .orElseThrow(() -> new CalendarEventNotFoundByIdException("Event not found"));
 
         securityService.checkOwnership(event.getUserId());
 
-        // ── UPDATE FIELDS ─────────────────────────────
+        List<String> oldEmails = event.getParticipantsEmails() != null
+                ? new ArrayList<>(event.getParticipantsEmails())
+                : new ArrayList<>();
 
-        if (dto.getTitle() != null && !dto.getTitle().isBlank()) {
-            event.setTitle(dto.getTitle());
-        }
+        if (dto.getTitle() != null) event.setTitle(dto.getTitle());
+        if (dto.getDescription() != null) event.setDescription(dto.getDescription());
 
-        if (dto.getDescription() != null) {
-            event.setDescription(dto.getDescription());
-        }
-
-        if (dto.getStartTime() != null) {
+        if (dto.getStartTime() != null)
             event.setStartTime(dateTimeService.trim(dto.getStartTime()));
-        }
 
-        if (dto.getEndTime() != null) {
+        if (dto.getEndTime() != null)
             event.setEndTime(dateTimeService.trim(dto.getEndTime()));
-        } else if (dto.getDuration() != null && event.getStartTime() != null) {
+        else if (dto.getDuration() != null)
             event.setEndTime(event.getStartTime().plusMinutes(dto.getDuration().longValue()));
-        }
 
-        if (event.getStartTime() != null && event.getEndTime() != null) {
+        if (event.getStartTime() != null && event.getEndTime() != null)
             event.setDuration(dateTimeService.duration(event.getStartTime(), event.getEndTime()));
-        }
 
-        if (dto.getEventStatus() != null) {
-            event.setEventStatus(dto.getEventStatus());
-        }
-
-        if (dto.getEventType() != null) {
-            event.setEventType(dto.getEventType());
-        }
+        if (dto.getParticipantsEmails() != null)
+            event.setParticipantsEmails(dto.getParticipantsEmails());
 
         event.setUpdatedAt(LocalDateTime.now());
-
-        // ── SEQUENCE (ВАЖНО ДЛЯ КАЛЕНДАРЕЙ) ───────────
-        int sequence = event.getSequence() + 1;
-        event.setSequence(sequence);
+        event.setSequence(event.getSequence() + 1);
 
         CalendarEvent saved = repository.save(event);
 
-        log.info("✅ Event updated. id={}", saved.getId());
+        boolean isGoogle = saved.getGoogleEventId() != null
+                && dto.getGoogleAccessToken() != null;
 
-        if (dto.getParticipantsEmails() != null && !dto.getParticipantsEmails().isEmpty()) {
-            try {
-                emailService.sendEventUpdatedNotification(
-                        saved,
-                        dto.getParticipantsEmails(),
-                        null, // можно сюда Meet link если есть
-                        sequence
-                );
-            } catch (Exception e) {
-                log.error("Failed to send update emails: {}", e.getMessage(), e);
-            }
+        if (isGoogle) {
+            googleCalendarService.updateEvent(
+                    saved,
+                    dto.getGoogleAccessToken(),
+                    dto.getParticipantsEmails()
+            );
+
+            log.info("Google event updated");
+        }
+
+        if (!isGoogle && dto.getParticipantsEmails() != null) {
+
+            emailService.sendEventUpdatedNotification(
+                    saved,
+                    dto.getParticipantsEmails().stream().distinct().toList(),
+                    null,
+                    saved.getSequence()
+            );
+        }
+
+        if (!oldEmails.isEmpty() && !oldEmails.equals(dto.getParticipantsEmails())) {
+            emailService.sendEventCancelledNotification(saved, oldEmails);
         }
 
         return mapper.toDto(saved);

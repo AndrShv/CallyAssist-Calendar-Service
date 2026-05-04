@@ -72,4 +72,8 @@ public class CalendarEvent {
     @Column(name = "email")
     private List<String> participantsEmails;
 
+
+    @Column(unique = true)
+    private String requestId;
+
 }

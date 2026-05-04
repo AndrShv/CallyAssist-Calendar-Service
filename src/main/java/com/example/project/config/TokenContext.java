@@ -1,18 +1,23 @@
 package com.example.project.config;
 
+import org.springframework.stereotype.Component;
+
+@Component
 public class TokenContext {
 
-    private static final ThreadLocal<String> tokenHolder = new ThreadLocal<>();
+    private final InheritableThreadLocal<String> tokenHolder = new InheritableThreadLocal<>();
 
-    public static void setToken(String token) {
-        tokenHolder.set(token);
+    public void setToken(String token) {
+        if (token != null) {
+            tokenHolder.set(token);
+        }
     }
 
-    public static String getToken() {
+    public String getToken() {
         return tokenHolder.get();
     }
 
-    public static void clear() {
+    public void clear() {
         tokenHolder.remove();
     }
 }

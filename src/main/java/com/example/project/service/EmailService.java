@@ -59,10 +59,13 @@ public class EmailService {
 
     private void send(CalendarEvent event, List<String> emails,
                       String meetLink, IcsMethod method, String type, int sequence) {
+
         if (emails == null || emails.isEmpty()) {
             log.warn("No emails for notification type={}", type);
             return;
         }
+        emails = emails.stream().distinct().toList();
+
         for (String email : emails) {
             try {
                 sendEmail(email, event, meetLink, method, type, sequence);

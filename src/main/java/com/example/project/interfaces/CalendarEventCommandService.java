@@ -14,7 +14,7 @@ public interface CalendarEventCommandService {
 
     CalendarEventDto updateEvent(CalendarEventDto dto);
 
-    void deleteEvent(UUID id, String accessToken, List<String> emails);
+    void deleteEvent(UUID id);
 
     CalendarEventDto updateEventStatus(UUID id, EventStatus status);
 
