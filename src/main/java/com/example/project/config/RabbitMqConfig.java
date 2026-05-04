@@ -66,21 +66,21 @@ public class RabbitMqConfig {
 
     // --- Exchanges ---
     @Bean
-    public TopicExchange chatExchange() {
-        return new TopicExchange("chat.exchange", true, false);
+    public TopicExchange calendarEventExchange() {
+        return new TopicExchange("calendar.event.exchange", true, false);
     }
 
     // --- Queues ---
     @Bean
-    public Queue chatQueue() {
-        return new Queue("chat.cally.mobile.queue", true);
+    public Queue calendarEventQueue() {
+        return new Queue("calendar.event.cally.mobile.queue", true);
     }
 
 
     // --- Bindings ---
     @Bean
-    public Binding bindingChat(Queue chatQueue, TopicExchange chatExchange) {
-        return BindingBuilder.bind(chatQueue).to(chatExchange).with("chat.#");
+    public Binding bindingCalendarEvent(Queue calendarEventQueue, TopicExchange calendarEventExchange) {
+        return BindingBuilder.bind(calendarEventQueue).to(calendarEventExchange).with("calendar.event.#");
     }
 
 
