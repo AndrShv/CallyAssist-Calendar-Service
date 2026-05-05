@@ -145,7 +145,9 @@ public class GoogleCalendarService {
 
         try {
             Calendar service = buildCalendarService(accessToken);
-            service.events().delete("primary", googleEventId).execute();
+            service.events().delete("primary", googleEventId)
+                    .setSendUpdates("all")
+                    .execute();
 
             log.info("✅ Google event deleted successfully: {}", googleEventId);
         } catch (Exception e) {
@@ -175,7 +177,6 @@ public class GoogleCalendarService {
                             .setConferenceSolutionKey(new ConferenceSolutionKey().setType("hangoutsMeet")));
             googleEvent.setConferenceData(conferenceData);
 
-            // 4. Настройка времени
             ZoneId zoneId = event.getTimezone() != null ? ZoneId.of(event.getTimezone()) : ZoneId.of("Europe/Kyiv");
             DateTime startDateTime = new DateTime(Date.from(event.getStartTime().atZone(zoneId).toInstant()));
             DateTime endDateTime = new DateTime(Date.from(event.getEndTime().atZone(zoneId).toInstant()));
@@ -183,7 +184,6 @@ public class GoogleCalendarService {
             googleEvent.setStart(new EventDateTime().setDateTime(startDateTime));
             googleEvent.setEnd(new EventDateTime().setDateTime(endDateTime));
 
-            // 5. Добавление участников
             if (participantEmails != null && !participantEmails.isEmpty()) {
                 List<EventAttendee> attendees = participantEmails.stream()
                         .map(email -> new EventAttendee().setEmail(email).setResponseStatus("needsAction"))
@@ -192,10 +192,9 @@ public class GoogleCalendarService {
                 log.info("Added {} attendees to Google Event", attendees.size());
             }
 
-            // 6. Выполнение запроса
             Event created = service.events()
                     .insert("primary", googleEvent)
-                    .setConferenceDataVersion(1) // Важно для Meet
+                    .setConferenceDataVersion(1)
                     .setSendUpdates("all")
                     .execute();
 

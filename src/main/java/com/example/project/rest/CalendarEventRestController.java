@@ -7,6 +7,7 @@ import com.example.project.service.CalendarEventCommandServiceImpl;
 import com.example.project.service.CalendarEventQueryServiceImpl;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -35,9 +36,10 @@ public class CalendarEventRestController {
     }
 
     @DeleteMapping("/{id}")
-    public void delete(@PathVariable UUID id) {
-        log.info("REST: delete event id -> {}", id);
-        commandService.deleteEvent(id);
+    public ResponseEntity<Void> delete(@PathVariable UUID id,
+                                       @RequestHeader(value = "X-Google-Token", required = false) String googleToken) {
+        commandService.deleteEvent(id, googleToken);
+        return ResponseEntity.noContent().build();
     }
 
     @PatchMapping("/{id}/status")

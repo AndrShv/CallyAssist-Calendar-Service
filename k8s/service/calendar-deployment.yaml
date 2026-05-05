@@ -14,7 +14,7 @@ spec:
     spec:
       containers:
         - name: calendar-service
-          image: calendar-service:v2
+          image: calendar-service:v4
           ports:
             - containerPort: 8083
           envFrom:

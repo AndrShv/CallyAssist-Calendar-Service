@@ -83,6 +83,7 @@ public class CalendarEventCommandServiceImpl implements CalendarEventCommandServ
                 .userId(userId)
                 .eventStatus(dto.getEventStatus() != null ? dto.getEventStatus() : EventStatus.PLANNED)
                 .eventType(dto.getEventType() != null ? dto.getEventType() : EventType.TASK)
+                .googleAccessToken(dto.getGoogleAccessToken())
                 .startTime(start)
                 .endTime(end)
                 .duration(dateTimeService.duration(start, end))
@@ -141,30 +142,37 @@ public class CalendarEventCommandServiceImpl implements CalendarEventCommandServ
     @Override
     public void deleteEvent(UUID id) {
         CalendarEvent event = repository.findById(id)
-                .orElseThrow(() -> new CalendarEventNotFoundByIdException("Event not found"));
+                .orElseThrow(() -> new CalendarEventNotFoundByIdException("Event not found with id: " + id));
 
         securityService.checkOwnership(event.getUserId());
 
-        if (event.getGoogleEventId() != null) {
-            try {
-                String userId = securityService.getCurrentUserId().toString();
+        try {
+            if (event.getParticipantsEmails() != null && !event.getParticipantsEmails().isEmpty()) {
+                log.info("Sending cancellation emails for event: {}", id);
+                emailService.sendEventCancelledNotification(event, event.getParticipantsEmails());
+            }
+        } catch (Exception e) {
+            log.error("Failed to send cancellation emails: {}", e.getMessage());
+        }
 
-                var client = authorizedClientService.loadAuthorizedClient("google", userId);
-
-                if (client != null && client.getAccessToken() != null) {
-                    String googleToken = client.getAccessToken().getTokenValue();
-                    googleCalendarService.deleteEvent(event.getGoogleEventId(), googleToken);
-                } else {
-                    log.warn("Google Access Token not found for user {}", userId);
+        if (event.getGoogleEventId() != null && !event.getGoogleEventId().isBlank()) {
+            String token = event.getGoogleAccessToken();
+            if (token != null && !token.isBlank()) {
+                try {
+                    log.info("Deleting Google event: {}", event.getGoogleEventId());
+                    googleCalendarService.deleteEvent(event.getGoogleEventId(), token);
+                } catch (Exception e) {
+                    log.error("Google Calendar API delete failed: {}", e.getMessage());
                 }
-            } catch (Exception e) {
-                log.error("Google delete failed: {}", e.getMessage());
+            } else {
+                log.warn("No googleAccessToken stored for event {}. Google event might remain.", id);
             }
         }
 
         repository.delete(event);
-        log.info("Deleted event {}", id);
+        log.info("✅ Event {} successfully deleted", id);
     }
+
 
     @Override
     public CalendarEventDto updateEvent(CalendarEventDto dto) {
@@ -228,6 +236,42 @@ public class CalendarEventCommandServiceImpl implements CalendarEventCommandServ
         }
 
         return mapper.toDto(saved);
+    }
+
+    @Override
+    public void deleteEvent(UUID id, String googleAccessToken) {
+        CalendarEvent event = repository.findById(id)
+                .orElseThrow(() -> new CalendarEventNotFoundByIdException("Event not found with id: " + id));
+
+        securityService.checkOwnership(event.getUserId());
+
+        try {
+            if (event.getParticipantsEmails() != null && !event.getParticipantsEmails().isEmpty()) {
+                emailService.sendEventCancelledNotification(event, event.getParticipantsEmails());
+            }
+        } catch (Exception e) {
+            log.error("Failed to send cancellation emails: {}", e.getMessage());
+        }
+
+        if (event.getGoogleEventId() != null && !event.getGoogleEventId().isBlank()) {
+            String token = (event.getGoogleAccessToken() != null && !event.getGoogleAccessToken().isBlank())
+                    ? event.getGoogleAccessToken()
+                    : googleAccessToken;
+
+            if (token != null && !token.isBlank()) {
+                try {
+                    log.info("Deleting Google event: {}", event.getGoogleEventId());
+                    googleCalendarService.deleteEvent(event.getGoogleEventId(), token);
+                } catch (Exception e) {
+                    log.error("Google Calendar API delete failed: {}", e.getMessage());
+                }
+            } else {
+                log.warn("No googleAccessToken available for event {}. Google event might remain.", id);
+            }
+        }
+
+        repository.delete(event);
+        log.info("✅ Event {} successfully deleted", id);
     }
     @Override
     public CalendarEventDto updateEventStatus(UUID id, EventStatus status) {

@@ -73,6 +73,10 @@ public class CalendarEvent {
     private List<String> participantsEmails;
 
 
+    @Column(name = "google_access_token", columnDefinition = "TEXT")
+    private String googleAccessToken;
+
+
     @Column(unique = true)
     private String requestId;
 

@@ -15,6 +15,7 @@ public interface CalendarEventCommandService {
     CalendarEventDto updateEvent(CalendarEventDto dto);
 
     void deleteEvent(UUID id);
+    void deleteEvent(UUID id, String googleAccessToken);
 
     CalendarEventDto updateEventStatus(UUID id, EventStatus status);
 

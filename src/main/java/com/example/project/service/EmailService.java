@@ -1,10 +1,17 @@
 package com.example.project.service;
 
 import com.example.project.entity.CalendarEvent;
+import com.example.project.enums.IcsMethod;
+import jakarta.activation.DataHandler;
+import jakarta.mail.internet.MimeBodyPart;
 import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.MimeMultipart;
+import jakarta.mail.util.ByteArrayDataSource;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
@@ -50,7 +57,6 @@ public class EmailService {
 
     // ── Внутренняя логика ──────────────────────────────────────────
 
-    private enum IcsMethod { REQUEST, CANCEL }
 
     private void send(CalendarEvent event, List<String> emails,
                       String meetLink, IcsMethod method, String type) {
@@ -78,21 +84,42 @@ public class EmailService {
 
     private void sendEmail(String to, CalendarEvent event, String meetLink,
                            IcsMethod method, String type, int sequence) throws Exception {
-        MimeMessage message = mailSender.createMimeMessage();
-        MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-
-        helper.setFrom(senderEmail);
-        helper.setTo(to);
-        helper.setSubject(buildSubject(event, type));
-        helper.setText(buildHtmlBody(event, meetLink, type), true);
 
         String icsContent = buildIcsContent(event, to, meetLink, method, sequence);
-        helper.addAttachment(
-                "invite.ics",
-                new org.springframework.core.io.ByteArrayResource(icsContent.getBytes("UTF-8")),
-                "text/calendar; method=" + method.name() + "; charset=UTF-8"
-        );
+        String htmlBody = buildHtmlBody(event, meetLink, type);
 
+        MimeMessage message = mailSender.createMimeMessage();
+        message.setFrom(senderEmail);
+        message.setRecipients(MimeMessage.RecipientType.TO, to);
+        message.setSubject(buildSubject(event, type), "UTF-8");
+
+        MimeMultipart mixed = new MimeMultipart("mixed");
+
+        MimeMultipart alternative = new MimeMultipart("alternative");
+
+        MimeBodyPart htmlPart = new MimeBodyPart();
+        htmlPart.setContent(htmlBody, "text/html; charset=UTF-8");
+        alternative.addBodyPart(htmlPart);
+
+        MimeBodyPart calendarPart = new MimeBodyPart();
+        calendarPart.setContent(icsContent,
+                "text/calendar; method=" + method.name() + "; charset=UTF-8");
+        calendarPart.setHeader("Content-Transfer-Encoding", "8bit");
+        alternative.addBodyPart(calendarPart);
+
+        MimeBodyPart alternativePart = new MimeBodyPart();
+        alternativePart.setContent(alternative);
+        mixed.addBodyPart(alternativePart);
+
+        MimeBodyPart attachmentPart = new MimeBodyPart();
+        attachmentPart.setDataHandler(new DataHandler(
+                new ByteArrayDataSource(icsContent.getBytes("UTF-8"), "application/ics")
+        ));
+        attachmentPart.setFileName("invite.ics");
+        attachmentPart.setDisposition(MimeBodyPart.ATTACHMENT);
+        mixed.addBodyPart(attachmentPart);
+
+        message.setContent(mixed);
         mailSender.send(message);
     }
 
@@ -211,7 +238,6 @@ public class EmailService {
                 .atZone(ZoneId.of("UTC"))
                 .format(icsFormat);
 
-
         String uid = (event.getId() != null ? event.getId().toString() : UUID.randomUUID().toString())
                 + "@cally.app";
 
@@ -247,6 +273,24 @@ public class EmailService {
             ics.append("STATUS:CONFIRMED\r\n");
         }
 
+        ics.append("ORGANIZER;CN=Cally AI:MAILTO:").append(senderEmail).append("\r\n");
+
+        if (method == IcsMethod.CANCEL) {
+            ics.append("ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;")
+                    .append("PARTSTAT=DECLINED;RSVP=FALSE;")
+                    .append("CN=").append(attendeeEmail).append(":")
+                    .append("MAILTO:").append(attendeeEmail).append("\r\n");
+        } else {
+            ics.append("ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;")
+                    .append("PARTSTAT=NEEDS-ACTION;RSVP=TRUE;")
+                    .append("CN=").append(attendeeEmail).append(":")
+                    .append("MAILTO:").append(attendeeEmail).append("\r\n");
+        }
+
+        ics.append("SEQUENCE:").append(sequence).append("\r\n");
+        ics.append("TRANSP:OPAQUE\r\n");
+        ics.append("CLASS:PUBLIC\r\n");
+
         if (method != IcsMethod.CANCEL) {
             String description = event.getDescription() != null ? event.getDescription() : "";
             if (meetLink != null && !meetLink.isBlank()) {
@@ -255,28 +299,12 @@ public class EmailService {
             if (!description.isBlank()) {
                 ics.append("DESCRIPTION:").append(sanitize(description)).append("\r\n");
             }
-
             if (meetLink != null && !meetLink.isBlank()) {
                 ics.append("URL:").append(meetLink).append("\r\n");
                 ics.append("X-GOOGLE-HANGOUT:").append(meetLink).append("\r\n");
                 ics.append("CONFERENCE;VALUE=URI:").append(meetLink).append("\r\n");
             }
-        }
 
-        ics.append("ORGANIZER;CN=Cally AI:MAILTO:").append(senderEmail).append("\r\n");
-
-        ics.append("ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;")
-                .append("PARTSTAT=NEEDS-ACTION;RSVP=TRUE;")
-                .append("CN=").append(attendeeEmail).append(":")
-                .append("MAILTO:").append(attendeeEmail).append("\r\n");
-
-
-        ics.append("SEQUENCE:").append(sequence).append("\r\n");
-
-        ics.append("TRANSP:OPAQUE\r\n");
-        ics.append("CLASS:PUBLIC\r\n");
-
-        if (method != IcsMethod.CANCEL) {
             ics.append("BEGIN:VALARM\r\n");
             ics.append("ACTION:DISPLAY\r\n");
             ics.append("DESCRIPTION:Напоминание: ").append(sanitize(event.getTitle())).append("\r\n");
