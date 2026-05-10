@@ -1,0 +1,25 @@
+networks:
+  auth-net:
+    driver: bridge
+  chat-net:
+    driver: bridge
+  ai-net:
+    driver: bridge
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: calendar-cally-mobile-service-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: 1111
+      MYSQL_DATABASE: calendarservice
+    ports:
+      - "3309:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - auth-net
+      - chat-net
+      - ai-net
+volumes:
+  mysql_data:
