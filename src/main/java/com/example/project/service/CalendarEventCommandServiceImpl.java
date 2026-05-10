@@ -1,6 +1,7 @@
 package com.example.project.service;
 
 import com.example.project.dto.CalendarEventDto;
+import com.example.project.dto.GoogleEventResult;
 import com.example.project.entity.CalendarEvent;
 import com.example.project.enums.EventStatus;
 import com.example.project.enums.EventType;
@@ -33,7 +34,7 @@ public class CalendarEventCommandServiceImpl implements CalendarEventCommandServ
     private final SecurityCheckerServiceImpl securityService;
     private final DateTimeService dateTimeService;
     private final GoogleCalendarService googleCalendarService;
-    private final EmailService emailService;
+    private final EmailServiceImpl emailServiceImpl;
 
     @Override
     public CalendarEventDto createEvent(CalendarEventDto dto) {
@@ -109,7 +110,7 @@ public class CalendarEventCommandServiceImpl implements CalendarEventCommandServ
                     : new ArrayList<>();
 
             try {
-                GoogleCalendarService.GoogleEventResult result =
+                GoogleEventResult result =
                         googleCalendarService.createEventWithMeet(saved,
                                 dto.getGoogleAccessToken(),
                                 emails);
@@ -130,7 +131,7 @@ public class CalendarEventCommandServiceImpl implements CalendarEventCommandServ
             List<String> emails = dto.getParticipantsEmails();
 
             if (emails != null && !emails.isEmpty()) {
-                emailService.sendEventNotification(saved, emails, null);
+                emailServiceImpl.sendEventNotification(saved, emails, null);
             }
         }
 
@@ -149,7 +150,7 @@ public class CalendarEventCommandServiceImpl implements CalendarEventCommandServ
         try {
             if (event.getParticipantsEmails() != null && !event.getParticipantsEmails().isEmpty()) {
                 log.info("Sending cancellation emails for event: {}", id);
-                emailService.sendEventCancelledNotification(event, event.getParticipantsEmails());
+                emailServiceImpl.sendEventCancelledNotification(event, event.getParticipantsEmails());
             }
         } catch (Exception e) {
             log.error("Failed to send cancellation emails: {}", e.getMessage());
@@ -223,7 +224,7 @@ public class CalendarEventCommandServiceImpl implements CalendarEventCommandServ
 
         if (!isGoogle && dto.getParticipantsEmails() != null) {
 
-            emailService.sendEventUpdatedNotification(
+            emailServiceImpl.sendEventUpdatedNotification(
                     saved,
                     dto.getParticipantsEmails().stream().distinct().toList(),
                     null,
@@ -232,7 +233,7 @@ public class CalendarEventCommandServiceImpl implements CalendarEventCommandServ
         }
 
         if (!oldEmails.isEmpty() && !oldEmails.equals(dto.getParticipantsEmails())) {
-            emailService.sendEventCancelledNotification(saved, oldEmails);
+            emailServiceImpl.sendEventCancelledNotification(saved, oldEmails);
         }
 
         return mapper.toDto(saved);
@@ -247,7 +248,7 @@ public class CalendarEventCommandServiceImpl implements CalendarEventCommandServ
 
         try {
             if (event.getParticipantsEmails() != null && !event.getParticipantsEmails().isEmpty()) {
-                emailService.sendEventCancelledNotification(event, event.getParticipantsEmails());
+                emailServiceImpl.sendEventCancelledNotification(event, event.getParticipantsEmails());
             }
         } catch (Exception e) {
             log.error("Failed to send cancellation emails: {}", e.getMessage());

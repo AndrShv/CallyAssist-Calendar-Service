@@ -1,5 +1,6 @@
 package com.example.project.service;
 
+import com.example.project.dto.GoogleEventResult;
 import com.example.project.entity.CalendarEvent;
 import com.google.api.client.googleapis.auth.oauth2.GoogleCredential;
 import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
@@ -153,12 +154,6 @@ public class GoogleCalendarService {
         } catch (Exception e) {
             log.error("❌ Error deleting Google event {}: {}", googleEventId, e.getMessage());
         }
-    }
-    @Data
-    @AllArgsConstructor
-    public static class GoogleEventResult {
-        private String googleEventId;
-        private String meetLink;
     }
 
     public GoogleEventResult createEventWithMeet(CalendarEvent event,

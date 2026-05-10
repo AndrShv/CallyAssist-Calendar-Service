@@ -27,7 +27,7 @@ class CalendarEventCommandServiceImplTest {
     @Mock private SecurityCheckerServiceImpl securityService;
     @Mock private DateTimeService dateTimeService;
     @Mock private GoogleCalendarService googleCalendarService;
-    @Mock private EmailService emailService;
+    @Mock private EmailServiceImpl emailServiceImpl;
 
     @InjectMocks
     private CalendarEventCommandServiceImpl service;
@@ -117,7 +117,7 @@ class CalendarEventCommandServiceImplTest {
 
         service.createEvent(dto);
 
-        verify(emailService).sendEventNotification(any(), any());
+        verify(emailServiceImpl).sendEventNotification(any(), any());
     }
 
     @Test
