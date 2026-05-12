@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: calendar-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: calendar-service
+  template:
+    metadata:
+      labels:
+        app: calendar-service
+    spec:
+      containers:
+        - name: calendar-service
+          image: calendar-service:v9
+          ports:
+            - containerPort: 8083
+          envFrom:
+            - secretRef:
+                name: calendar-service-secrets
+            - configMapRef:
+                name: calendar-service-config
