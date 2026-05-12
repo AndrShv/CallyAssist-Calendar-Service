@@ -203,7 +203,7 @@ public class GoogleCalendarService {
         }
     }
 
-    private Calendar buildCalendarService(String accessToken) throws Exception {
+    Calendar buildCalendarService(String accessToken) throws Exception {
         String cleanToken = accessToken.replace("Bearer ", "").trim();
 
         GoogleCredential credential = new GoogleCredential().setAccessToken(cleanToken);
